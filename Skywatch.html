@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skywatch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Skywatch">
+<style>
+:root{--bg:#070b16;--bg2:#12213f;--fg:#eaf1ff;--dim:#8da2c8;--acc:#5cc8ff;--line:#ffffff1f;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,"SF Pro Display",Inter,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+body{background:radial-gradient(120% 90% at 50% 0%,var(--bg2),var(--bg));padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:14px 22px;font-size:15px;color:var(--dim)}
+header b{color:var(--fg);font-size:17px;letter-spacing:.04em}
+#status{margin-left:auto}
+#gear{background:none;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:8px 14px;font-size:15px}
+nav{display:flex;gap:8px;padding:0 22px 10px}
+nav button{flex:0 0 auto;background:#ffffff0d;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:8px 18px;font-size:15px}
+nav button.on{background:var(--acc);color:#04121f;border-color:var(--acc);font-weight:600}
+main{flex:1;position:relative;min-height:0}
+.view{position:absolute;inset:0;display:none;padding:10px 22px 22px}
+.view.on{display:flex}
+#closest{flex-direction:column;justify-content:center;max-width:900px;margin:0 auto;width:100%}
+.air{font-size:20px;color:var(--acc);letter-spacing:.08em;text-transform:uppercase}
+.call{font-size:clamp(56px,11vw,120px);font-weight:700;line-height:1;margin:6px 0 10px}
+.route{display:flex;align-items:center;gap:20px;font-size:clamp(34px,6vw,64px);font-weight:600}
+.route small{display:block;font-size:17px;font-weight:400;color:var(--dim);margin-top:2px}
+.bar{flex:1;height:4px;background:var(--line);border-radius:2px;position:relative;min-width:60px}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);border-radius:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:34px}
+.stat{background:#ffffff0d;border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.stat span{display:block;font-size:14px;color:var(--dim);margin-bottom:4px}
+.stat b{font-size:28px;font-weight:600}
+.look{margin-top:20px;font-size:20px;color:var(--dim)}
+#radar{width:100%;height:100%;display:block}
+#board{flex-direction:column;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:clamp(17px,2.4vw,24px);font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--dim);font-weight:500;font-size:14px;text-transform:uppercase;letter-spacing:.1em;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:14px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td:first-child{font-weight:700;color:var(--acc)}
+.empty{margin:auto;text-align:center;color:var(--dim);font-size:22px;line-height:1.5}
+#set{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:9}
+#set.on{display:flex}
+#set div{background:#101a30;border:1px solid var(--line);border-radius:20px;padding:26px;width:min(440px,92vw);display:grid;gap:14px}
+#set label{display:grid;gap:6px;font-size:14px;color:var(--dim)}
+#set input,#set button,#set select{font-size:18px;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0a1224;color:var(--fg)}
+#set button.p{background:var(--acc);color:#04121f;font-weight:600;border:0}
+#set p{font-size:13px;color:var(--dim);line-height:1.4}
+</style>
+</head>
+<body>
+<header><b>SKYWATCH</b><span id="where"></span><span id="status">Starting…</span><button id="gear">Settings</button></header>
+<nav id="nav"><button data-v="closest" class="on">Closest</button><button data-v="radar">Radar</button><button data-v="board">Board</button></nav>
+<main>
+ <section class="view on" id="closest"></section>
+ <section class="view" id="radarv"><canvas id="radar"></canvas></section>
+ <section class="view" id="board"></section>
+</main>
+<div id="set"><div>
+ <label>Latitude<input id="lat" inputmode="decimal"></label>
+ <label>Longitude<input id="lon" inputmode="decimal"></label>
+ <label>Range<select id="rad"><option value="25">25 nm</option><option value="40">40 nm</option><option value="60">60 nm</option><option value="100">100 nm</option></select></label>
+ <button id="geo">Use my location</button>
+ <button class="p" id="save">Save</button>
+ <p>Live flights come from the free adsb.lol and airplanes.live feeds, routes from adsbdb. Tip: in Safari tap Share, then Add to Home Screen, to run full-screen.</p>
+</div></div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var cfg={lat:38.9,lon:-77.04,rad:40};
+try{var s=JSON.parse(localStorage.getItem('skywatch')||'null');if(s)cfg=s}catch(e){}
+var hasCfg=!!localStorage.getItem&&(function(){try{return !!localStorage.getItem('skywatch')}catch(e){return false}})();
+var ac=[],t0=Date.now(),demo=false,view='closest',routes={},pending={};
+var R=Math.PI/180;
+
+function save(){try{localStorage.setItem('skywatch',JSON.stringify(cfg))}catch(e){}}
+function dist(a,b,c,d){var x=(c-a)*R,y=(d-b)*R*Math.cos((a+c)/2*R);return Math.sqrt(x*x+y*y)*3440.065}
+function brg(a,b,c,d){var y=Math.sin((d-b)*R)*Math.cos(c*R),x=Math.cos(a*R)*Math.sin(c*R)-Math.sin(a*R)*Math.cos(c*R)*Math.cos((d-b)*R);return(Math.atan2(y,x)/R+360)%360}
+function compass(d){return['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8]}
+function pos(a,dt){var d=a.gs*dt/3600/60,t=a.trk*R;return{lat:a.lat+d*Math.cos(t),lon:a.lon+d*Math.sin(t)/Math.cos(a.lat*R)}}
+function live(){var out=[],dt=(Date.now()-t0)/1000;ac.forEach(function(a){var p=pos(a,dt);var o=Object.assign({},a,p);o.dst=dist(cfg.lat,cfg.lon,p.lat,p.lon);o.dir=brg(cfg.lat,cfg.lon,p.lat,p.lon);out.push(o)});out.sort(function(a,b){return a.dst-b.dst});return out}
+
+function parse(j){return(j.ac||j.aircraft||[]).filter(function(x){return typeof x.lat==='number'&&typeof x.lon==='number'}).map(function(x){return{id:x.hex,call:(x.flight||'').trim()||x.r||x.hex,type:x.t||'',alt:typeof x.alt_baro==='number'?x.alt_baro:0,gs:x.gs||0,trk:x.track||0,lat:x.lat,lon:x.lon,sq:x.squawk||''}})}
+function timeout(url){var c=new AbortController();var t=setTimeout(function(){c.abort()},8000);return fetch(url,{signal:c.signal}).then(function(r){clearTimeout(t);if(!r.ok)throw 0;return r.json()})}
+function poll(){
+ var u=['https://api.adsb.lol/v2/point/'+cfg.lat+'/'+cfg.lon+'/'+cfg.rad,'https://api.airplanes.live/v2/point/'+cfg.lat+'/'+cfg.lon+'/'+cfg.rad];
+ timeout(u[0]).catch(function(){return timeout(u[1])}).then(function(j){ac=parse(j);t0=Date.now();demo=false;status()}).catch(function(){if(!demo){demoData()}status()});
+}
+function demoData(){demo=true;t0=Date.now();ac=[];var n=['UAL53','DAL882','AAL1204','SWA311','JBU476','FDX902','RPA3300'],t=['B789','A321','B738','B737','A320','B763','E175'],al=[34000,36000,28000,18000,12000,38000,9000];
+ for(var i=0;i<7;i++){var b=(i*51+20)*R,d=(5+i*4.5)/60;ac.push({id:'d'+i,call:n[i],type:t[i],alt:al[i],gs:300+i*30,trk:(i*73)%360,lat:cfg.lat+d*Math.cos(b),lon:cfg.lon+d*Math.sin(b)/Math.cos(cfg.lat*R),sq:''})}}
+function status(){var l=live();$('status').textContent=(demo?'Demo data · ':'Live · ')+l.length+' aircraft · '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('where').textContent=cfg.lat.toFixed(2)+', '+cfg.lon.toFixed(2)+' · '+cfg.rad+' nm'}
+
+function route(call){
+ if(!call||demo)return null;if(routes[call]!==undefined)return routes[call];if(pending[call])return null;pending[call]=1;
+ timeout('https://api.adsbdb.com/v0/callsign/'+encodeURIComponent(call)).then(function(j){var f=j.response&&j.response.flightroute;routes[call]=f?{air:f.airline&&f.airline.name,o:f.origin,d:f.destination}:false}).catch(function(){routes[call]=false});
+ return null}
+function fmt(n){return Math.round(n).toLocaleString('en-US')}
+
+function drawClosest(l){
+ var a=l[0],el=$('closest');
+ if(!a){el.innerHTML='<div class="empty">No aircraft in range right now.<br>Try a larger range in Settings.</div>';return}
+ var r=route(a.call)||(demo?{air:'Demo airline',o:{iata_code:'ZRH',municipality:'Zurich'},d:{iata_code:'IAD',municipality:'Washington'}}:null);
+ var rt='';
+ if(r&&r.o&&r.d)rt='<div class="route"><div>'+esc(r.o.iata_code)+'<small>'+esc(r.o.municipality||'')+'</small></div><div class="bar"><i style="width:'+(demo?60:50)+'%"></i></div><div>'+esc(r.d.iata_code)+'<small>'+esc(r.d.municipality||'')+'</small></div></div>';
+ var up=Math.atan2(a.alt/6076.12,Math.max(a.dst,.05))/R;
+ el.innerHTML='<div class="air">'+esc((r&&r.air)||'Closest flight')+(a.type?' · '+esc(a.type):'')+'</div><div class="call">'+esc(a.call)+'</div>'+rt+
+ '<div class="stats"><div class="stat"><span>Altitude</span><b>'+fmt(a.alt)+' ft</b></div><div class="stat"><span>Speed</span><b>'+fmt(a.gs)+' kt</b></div><div class="stat"><span>Distance</span><b>'+a.dst.toFixed(1)+' nm</b></div><div class="stat"><span>Heading</span><b>'+fmt(a.trk)+'°</b></div></div>'+
+ '<div class="look">Look '+compass(a.dir)+', about '+fmt(up)+'° above the horizon</div>'}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+
+function drawBoard(l){
+ var el=$('board');
+ if(!l.length){el.innerHTML='<div class="empty">No aircraft in range right now.</div>';return}
+ var h='<table><tr><th>Flight</th><th>Type</th><th>To</th><th>Alt</th><th>Speed</th><th>Dist</th><th>Dir</th></tr>';
+ l.slice(0,14).forEach(function(a,i){var r=i<8?route(a.call):routes[a.call];h+='<tr><td>'+esc(a.call)+'</td><td>'+esc(a.type)+'</td><td>'+esc(r&&r.d?r.d.iata_code+' '+(r.d.municipality||''):'')+'</td><td>'+fmt(a.alt)+' ft</td><td>'+fmt(a.gs)+' kt</td><td>'+a.dst.toFixed(1)+' nm</td><td>'+compass(a.dir)+'</td></tr>'});
+ el.innerHTML=h+'</table>'}
+
+var cv=$('radar'),cx=cv.getContext('2d');
+function drawRadar(l){
+ var dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+ if(cv.width!==Math.round(w*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+ cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,w,h);
+ var c={x:w/2,y:h/2},rad=Math.min(w,h)/2-16,sc=rad/cfg.rad;
+ cx.strokeStyle='#5cc8ff33';cx.lineWidth=1;
+ for(var i=1;i<=3;i++){cx.beginPath();cx.arc(c.x,c.y,rad*i/3,0,7);cx.stroke()}
+ cx.beginPath();cx.moveTo(c.x-rad,c.y);cx.lineTo(c.x+rad,c.y);cx.moveTo(c.x,c.y-rad);cx.lineTo(c.x,c.y+rad);cx.stroke();
+ cx.fillStyle='#8da2c8';cx.font='13px -apple-system,sans-serif';cx.textAlign='left';
+ for(i=1;i<=3;i++)cx.fillText(Math.round(cfg.rad*i/3)+' nm',c.x+4,c.y-rad*i/3-4);
+ cx.textAlign='center';cx.fillText('N',c.x,c.y-rad-3);
+ var sw=(Date.now()/3000%1)*Math.PI*2-Math.PI/2,g=cx.createConicGradient?cx.createConicGradient(sw-1.2,c.x,c.y):null;
+ if(g){g.addColorStop(0,'#5cc8ff00');g.addColorStop(1.2/(Math.PI*2),'#5cc8ff40');g.addColorStop(1.2/(Math.PI*2)+.001,'#5cc8ff00');cx.fillStyle=g;cx.beginPath();cx.arc(c.x,c.y,rad,0,7);cx.fill()}
+ cx.fillStyle='#fff';cx.beginPath();cx.arc(c.x,c.y,4,0,7);cx.fill();
+ l.forEach(function(a,i){
+  var d=a.dir*R,r=a.dst*sc;if(a.dst>cfg.rad)return;
+  var x=c.x+Math.sin(d)*r,y=c.y-Math.cos(d)*r,col=i===0?'#ffd166':'#5cc8ff';
+  cx.save();cx.translate(x,y);cx.rotate(a.trk*R);cx.fillStyle=col;cx.beginPath();cx.moveTo(0,-9);cx.lineTo(6,7);cx.lineTo(0,3);cx.lineTo(-6,7);cx.closePath();cx.fill();cx.restore();
+  cx.fillStyle=col;cx.textAlign='left';cx.font='600 14px -apple-system,sans-serif';cx.fillText(a.call,x+11,y-2);
+  cx.fillStyle='#8da2c8';cx.font='12px -apple-system,sans-serif';cx.fillText(fmt(a.alt/100)+' · '+fmt(a.gs),x+11,y+12)})}
+
+var lastSlow=0;
+function frame(){
+ var l=live(),now=Date.now();
+ if(view==='radar')drawRadar(l);
+ if(now-lastSlow>1000){lastSlow=now;if(view==='closest')drawClosest(l);if(view==='board')drawBoard(l);status()}
+ requestAnimationFrame(frame)}
+
+function show(v){view=v;lastSlow=0;['closest','radarv','board'].forEach(function(i){$(i).classList.toggle('on',i===(v==='radar'?'radarv':v))});
+ Array.prototype.forEach.call($('nav').children,function(b){b.classList.toggle('on',b.dataset.v===v)})}
+$('nav').addEventListener('click',function(e){if(e.target.dataset.v)show(e.target.dataset.v)});
+var order=['closest','radar','board'];
+$('closest').addEventListener('click',function(){show('radar')});
+$('radarv').addEventListener('click',function(){show('board')});
+$('board').addEventListener('click',function(){show('closest')});
+
+$('gear').addEventListener('click',function(){$('lat').value=cfg.lat;$('lon').value=cfg.lon;$('rad').value=cfg.rad;$('set').classList.add('on')});
+$('geo').addEventListener('click',function(){var b=$('geo');b.textContent='Locating…';navigator.geolocation.getCurrentPosition(function(p){$('lat').value=p.coords.latitude.toFixed(4);$('lon').value=p.coords.longitude.toFixed(4);b.textContent='Use my location'},function(){b.textContent='Location unavailable — type it in'},{timeout:10000})});
+$('save').addEventListener('click',function(){var la=parseFloat($('lat').value),lo=parseFloat($('lon').value);if(isNaN(la)||isNaN(lo)||Math.abs(la)>90||Math.abs(lo)>180)return;cfg={lat:la,lon:lo,rad:parseInt($('rad').value,10)};save();$('set').classList.remove('on');demo=false;ac=[];poll()});
+$('set').addEventListener('click',function(e){if(e.target===$('set'))$('set').classList.remove('on')});
+
+try{if(navigator.wakeLock){var wl=function(){navigator.wakeLock.request('screen').catch(function(){})};wl();document.addEventListener('visibilitychange',function(){if(!document.hidden)wl()})}}catch(e){}
+
+if(!hasCfg&&navigator.geolocation){navigator.geolocation.getCurrentPosition(function(p){cfg.lat=+p.coords.latitude.toFixed(4);cfg.lon=+p.coords.longitude.toFixed(4);save();ac=[];poll()},function(){},{timeout:8000})}
+poll();setInterval(poll,6000);requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
